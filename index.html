@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>粒子幻境 - 3D 手势粒子交互系统 v3.0</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#020208;overflow:hidden;font-family:'Segoe UI',sans-serif;color:#fff;user-select:none}
+#scene{position:fixed;top:0;left:0;z-index:1}
+#bloom1{position:fixed;top:0;left:0;pointer-events:none;z-index:2;mix-blend-mode:screen;opacity:0.6}
+#bloom2{position:fixed;top:0;left:0;pointer-events:none;z-index:3;mix-blend-mode:screen;opacity:0.3}
+#cam{position:fixed;bottom:20px;right:20px;width:180px;height:135px;border-radius:14px;border:1px solid rgba(255,255,255,0.08);z-index:20;transform:scaleX(-1);opacity:0;transition:opacity 0.6s;object-fit:cover;box-shadow:0 8px 32px rgba(0,0,0,0.5)}
+#cam.on{opacity:0.55}
+
+/* Glass panel */
+.glass{background:rgba(8,8,20,0.65);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,0.06);border-radius:18px;box-shadow:0 8px 40px rgba(0,0,0,0.5)}
+
+/* Top bar */
+#top-bar{position:fixed;top:0;left:0;width:100%;z-index:15;pointer-events:none;padding:20px 24px;display:flex;justify-content:space-between;align-items:flex-start}
+#title-panel{pointer-events:auto;padding:18px 24px;transition:transform 0.3s}
+#title-panel:hover{transform:scale(1.02)}
+#title-panel h1{font-size:22px;font-weight:700;letter-spacing:-0.5px;text-shadow:0 0 20px rgba(255,255,255,0.15)}
+#title-panel h1 span{font-size:11px;color:#22d3ee;vertical-align:top;margin-left:6px;font-weight:400}
+#status-pill{display:inline-flex;align-items:center;gap:8px;background:rgba(0,0,0,0.35);border-radius:20px;padding:4px 14px;margin-top:10px;border:1px solid rgba(255,255,255,0.04)}
+#status-dot{width:7px;height:7px;border-radius:50%;background:#f43f5e;box-shadow:0 0 10px #f43f5e;transition:all 0.5s}
+#status-dot.on{background:#22d3ee;box-shadow:0 0 12px #22d3ee}
+#status-text{font-size:9px;font-family:monospace;text-transform:uppercase;letter-spacing:1.5px;color:rgba(255,255,255,0.4)}
+#status-text.on{color:#22d3ee}
+
+/* Mode indicators */
+#modes{margin-top:12px;display:flex;flex-direction:column;gap:3px;font-size:10px;font-family:monospace;color:rgba(255,255,255,0.3);border-top:1px solid rgba(255,255,255,0.06);padding-top:10px}
+.mode-item{transition:all 0.25s;opacity:0.35;transform:scale(0.97)}
+.mode-item.active{opacity:1;color:#22d3ee;font-weight:700;text-shadow:0 0 10px rgba(34,211,238,0.4);transform:scale(1)}
+
+/* Fullscreen button */
+#fs-btn{pointer-events:auto;cursor:pointer;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:50%;transition:all 0.3s;color:rgba(255,255,255,0.5)}
+#fs-btn:hover{color:#22d3ee;background:rgba(255,255,255,0.08);transform:scale(1.1)}
+#fs-btn svg{width:22px;height:22px}
+
+/* Bottom bar */
+#bottom-bar{position:fixed;bottom:0;left:0;width:100%;z-index:15;pointer-events:none;padding:20px 24px;display:flex;justify-content:space-between;align-items:flex-end}
+
+/* Shape buttons */
+#shape-bar{pointer-events:auto;display:flex;gap:6px;padding:8px}
+.shape-btn{padding:10px 22px;border-radius:12px;font-size:13px;font-weight:600;letter-spacing:0.5px;cursor:pointer;transition:all 0.35s cubic-bezier(0.4,0,0.2,1);background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.06);color:rgba(255,255,255,0.5);white-space:nowrap;position:relative;overflow:hidden}
+.shape-btn:hover{background:rgba(255,255,255,0.1);color:#fff;transform:translateY(-2px);box-shadow:0 4px 20px rgba(255,255,255,0.08)}
+.shape-btn.active{background:linear-gradient(135deg,rgba(34,211,238,0.3),rgba(34,211,238,0.08));border-color:rgba(34,211,238,0.4);color:#fff;box-shadow:0 0 25px rgba(34,211,238,0.2);text-shadow:0 0 8px rgba(255,255,255,0.6)}
+
+/* Color picker */
+#color-panel{pointer-events:auto;display:flex;align-items:center;gap:12px;padding:10px 16px;transition:background 0.3s}
+#color-panel:hover{background:rgba(255,255,255,0.06)}
+#color-panel span{font-size:10px;font-family:monospace;text-transform:uppercase;letter-spacing:1.5px;color:rgba(255,255,255,0.45)}
+#color-wrap{width:30px;height:30px;border-radius:50%;overflow:hidden;border:2px solid rgba(255,255,255,0.15);transition:border-color 0.3s;position:relative}
+#color-wrap:hover{border-color:#22d3ee}
+#color-picker{position:absolute;top:-50%;left:-50%;width:200%;height:200%;cursor:pointer;padding:0;margin:0;border:0}
+
+/* FPS counter */
+#fps{position:fixed;top:20px;right:20px;z-index:15;font-size:10px;font-family:monospace;color:rgba(255,255,255,0.25);pointer-events:none}
+
+/* Loading overlay */
+#loader{position:fixed;inset:0;z-index:100;background:#020208;display:flex;flex-direction:column;align-items:center;justify-content:center;transition:opacity 0.8s}
+#loader.done{opacity:0;pointer-events:none}
+.spinner{width:44px;height:44px;border:3px solid rgba(255,255,255,0.08);border-top-color:#22d3ee;border-radius:50%;animation:spin 0.7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#loader h2{margin-top:20px;font-size:18px;font-weight:600;letter-spacing:4px;background:linear-gradient(90deg,#22d3ee,#818cf8);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+#loader p{margin-top:8px;font-size:10px;font-family:monospace;color:rgba(255,255,255,0.25);letter-spacing:2px}
+
+/* Error */
+#err{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);color:#f66;font-size:14px;text-align:center;z-index:99;display:none;max-width:500px}
+</style>
+</head>
+<body>
+
+<div id="err"></div>
+<div id="loader"><div class="spinner"></div><h2>PARTICLE ENGINE</h2><p>INITIALIZING v3.0</p></div>
+
+<canvas id="scene"></canvas>
+<canvas id="bloom1"></canvas>
+<canvas id="bloom2"></canvas>
+<video id="cam" autoplay playsinline></video>
+
+<div id="top-bar">
+  <div id="title-panel" class="glass">
+    <h1>粒子 · 幻境 <span>v3.0</span></h1>
+    <div id="status-pill">
+      <div id="status-dot"></div>
+      <span id="status-text">System Offline</span>
+    </div>
+    <div id="modes">
+      <div id="mode-scale" class="mode-item">👋 五指张合: 缩放粒子</div>
+      <div id="mode-rotate" class="mode-item">☝️ 食指滑动: 视角旋转</div>
+      <div id="mode-roll" class="mode-item">✌️ 双指旋转: 平面翻转</div>
+    </div>
+  </div>
+  <div id="fs-btn" class="glass" onclick="toggleFS()">
+    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/></svg>
+  </div>
+</div>
+
+<div id="bottom-bar">
+  <div id="shape-bar" class="glass">
+    <div class="shape-btn active" data-s="sphere">星云球</div>
+    <div class="shape-btn" data-s="heart">机械心</div>
+    <div class="shape-btn" data-s="saturn">土星环</div>
+    <div class="shape-btn" data-s="lotus">能量莲</div>
+    <div class="shape-btn" data-s="galaxy">黑洞</div>
+  </div>
+  <div id="color-panel" class="glass">
+    <span>Emission</span>
+    <div id="color-wrap">
+      <input type="color" id="color-picker" value="#00ffff">
+    </div>
+  </div>
+</div>
+
+<div id="fps"></div>
+
+<script src="three.min.js"></script>
+<script>
+try {
+
+// ============================================================
+// CONFIG
+// ============================================================
+var PC = 45000, PS = 2.8;
+var W = window.innerWidth, H = window.innerHeight;
+var SATURN_BODY = 0.3;
+
+// ============================================================
+// RENDERER + BLOOM
+// ============================================================
+var renderer = new THREE.WebGLRenderer({canvas:document.getElementById('scene'),antialias:false,alpha:true,powerPreference:'high-performance'});
+renderer.setSize(W,H);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5));
+renderer.setClearColor(0x020208,1);
+renderer.toneMapping = THREE.ReinhardToneMapping;
+
+var b1 = document.getElementById('bloom1');
+b1.width=W;b1.height=H;
+var b1x = b1.getContext('2d');
+var b2 = document.getElementById('bloom2');
+b2.width=W;b2.height=H;
+var b2x = b2.getContext('2d');
+
+var scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x020208,0.012);
+var camera = new THREE.PerspectiveCamera(60,W/H,0.1,1000);
+camera.position.set(0,0,35);
+
+// ============================================================
+// CUSTOM ORBIT CONTROLS
+// ============================================================
+var orbit = {
+  target: new THREE.Vector3(0,0,0),
+  spherical: new THREE.Spherical(35,Math.PI/2,0),
+  sphericalDelta: new THREE.Spherical(),
+  scale: 1,
+  autoRotate: true,
+  autoRotateSpeed: 0.5,
+  damping: 0.05,
+  rotateSpeed: 0.8,
+  zoomSpeed: 1.0,
+  minDist: 10,
+  maxDist: 100,
+  isDragging: false,
+  prevMouse: {x:0,y:0},
+  velocity: {theta:0,phi:0},
+  update: function(){
+    this.spherical.theta += this.velocity.theta;
+    this.spherical.phi += this.velocity.phi;
+    this.spherical.phi = Math.max(0.1,Math.min(Math.PI-0.1,this.spherical.phi));
+    this.spherical.radius *= this.scale;
+    this.spherical.radius = Math.max(this.minDist,Math.min(this.maxDist,this.spherical.radius));
+    this.scale = 1;
+    if(this.autoRotate && !this.isDragging){
+      this.spherical.theta += this.autoRotateSpeed * 0.001;
+    }
+    this.velocity.theta *= (1-this.damping);
+    this.velocity.phi *= (1-this.damping);
+    var pos = new THREE.Vector3().setFromSpherical(this.spherical).add(this.target);
+    camera.position.copy(pos);
+    camera.lookAt(this.target);
+  }
+};
+
+var canvas = renderer.domElement;
+canvas.addEventListener('mousedown',function(e){
+  orbit.isDragging = true;
+  orbit.prevMouse = {x:e.clientX,y:e.clientY};
+});
+window.addEventListener('mousemove',function(e){
+  if(!orbit.isDragging) return;
+  var dx = e.clientX - orbit.prevMouse.x;
+  var dy = e.clientY - orbit.prevMouse.y;
+  orbit.velocity.theta -= dx * orbit.rotateSpeed * 0.002;
+  orbit.velocity.phi -= dy * orbit.rotateSpeed * 0.002;
+  orbit.prevMouse = {x:e.clientX,y:e.clientY};
+});
+window.addEventListener('mouseup',function(){orbit.isDragging=false;});
+canvas.addEventListener('wheel',function(e){
+  e.preventDefault();
+  orbit.scale *= e.deltaY > 0 ? 1.08 : 0.93;
+},{passive:false});
+
+// Touch support
+var touchStart = null;
+var touchDist = 0;
+canvas.addEventListener('touchstart',function(e){
+  e.preventDefault();
+  if(e.touches.length===1){
+    orbit.isDragging = true;
+    orbit.prevMouse = {x:e.touches[0].clientX,y:e.touches[0].clientY};
+  } else if(e.touches.length===2){
+    var dx=e.touches[0].clientX-e.touches[1].clientX;
+    var dy=e.touches[0].clientY-e.touches[1].clientY;
+    touchDist = Math.sqrt(dx*dx+dy*dy);
+  }
+},{passive:false});
+canvas.addEventListener('touchmove',function(e){
+  e.preventDefault();
+  if(e.touches.length===1 && orbit.isDragging){
+    var dx = e.touches[0].clientX - orbit.prevMouse.x;
+    var dy = e.touches[0].clientY - orbit.prevMouse.y;
+    orbit.velocity.theta -= dx * orbit.rotateSpeed * 0.002;
+    orbit.velocity.phi -= dy * orbit.rotateSpeed * 0.002;
+    orbit.prevMouse = {x:e.touches[0].clientX,y:e.touches[0].clientY};
+  } else if(e.touches.length===2){
+    var dx=e.touches[0].clientX-e.touches[1].clientX;
+    var dy=e.touches[0].clientY-e.touches[1].clientY;
+    var d = Math.sqrt(dx*dx+dy*dy);
+    if(touchDist > 0) orbit.scale *= touchDist / d;
+    touchDist = d;
+  }
+},{passive:false});
+canvas.addEventListener('touchend',function(){orbit.isDragging=false;touchDist=0;});
+
+// ============================================================
+// HSL HELPER
+// ============================================================
+function HSL(h,s,l){
+  h=((h%1)+1)%1;
+  var f=function(p,q,t){if(t<0)t+=1;if(t>1)t-=1;if(t<1/6)return p+(q-p)*6*t;if(t<1/2)return q;if(t<2/3)return p+(q-p)*(2/3-t)*6;return p;};
+  var q=l<0.5?l*(1+s):l+s-l*s,p=2*l-q;
+  return[f(p,q,h+1/3),f(p,q,h),f(p,q,h-1/3)];
+}
+
+// ============================================================
+// SHAPES - 3D dense point clouds
+// ============================================================
+var shapes = {};
+
+shapes.sphere = function(){
+  var pos = new Float32Array(PC*3);
+  var col = new Float32Array(PC*3);
+  for(var i=0;i<PC;i++){
+    var r = 10 + Math.random()*2;
+    var theta = Math.random()*Math.PI*2;
+    var phi = Math.acos(2*Math.random()-1);
+    pos[i*3]   = r*Math.sin(phi)*Math.cos(theta);
+    pos[i*3+1] = r*Math.sin(phi)*Math.sin(theta);
+    pos[i*3+2] = r*Math.cos(phi);
+    // Inner core (20%)
+    if(i < PC*0.2){pos[i*3]*=0.3;pos[i*3+1]*=0.3;pos[i*3+2]*=0.3;}
+    var br = 0.3+Math.random()*0.7;
+    var c = HSL(Math.random(),0.5+Math.random()*0.4,0.4+br*0.3);
+    col[i*3]=c[0]*br; col[i*3+1]=c[1]*br; col[i*3+2]=c[2]*br;
+  }
+  return {pos:pos,col:col};
+};
+
+shapes.heart = function(){
+  var pos = new Float32Array(PC*3);
+  var col = new Float32Array(PC*3);
+  for(var i=0;i<PC;i++){
+    var t = Math.PI - 2*Math.PI*Math.random();
+    var u = 2*Math.PI*Math.random();
+    var hx = 16*Math.pow(Math.sin(t),3);
+    var hy = 13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t);
+    var hz = 6*Math.cos(t)*Math.sin(u)*Math.sin(t);
+    var fill = 0.3+Math.random()*0.7;
+    var scale = 0.6;
+    pos[i*3]   = hx*scale*fill;
+    pos[i*3+1] = hy*scale*fill;
+    pos[i*3+2] = hz*scale*fill;
+    var dist = Math.sqrt(pos[i*3]*pos[i*3]+pos[i*3+1]*pos[i*3+1])/(10*scale);
+    var br = 0.5+Math.random()*0.5;
+    col[i*3]   = (0.7+dist*0.3)*br;
+    col[i*3+1] = (0.06+(1-dist)*0.12)*br;
+    col[i*3+2] = (0.1+(1-dist)*0.15)*br;
+  }
+  return {pos:pos,col:col};
+};
+
+shapes.saturn = function(){
+  var pos = new Float32Array(PC*3);
+  var col = new Float32Array(PC*3);
+  for(var i=0;i<PC;i++){
+    var br = 0.3+Math.random()*0.7;
+    if(i < PC*SATURN_BODY){
+      // Body
+      var r = 5.5;
+      var theta = Math.random()*Math.PI*2;
+      var phi = Math.acos(2*Math.random()-1);
+      pos[i*3]   = r*Math.sin(phi)*Math.cos(theta);
+      pos[i*3+1] = r*0.9*Math.sin(phi)*Math.sin(theta);
+      pos[i*3+2] = r*Math.cos(phi);
+      col[i*3]=1.0*br; col[i*3+1]=0.7*br; col[i*3+2]=0.3*br;
+    } else {
+      // Rings
+      var angle = Math.random()*Math.PI*2;
+      var sel = Math.random();
+      var r, thickness;
+      if(sel<0.45){r=7+Math.random()*3.5;thickness=0.2;}
+      else if(sel<0.5){r=10.5+Math.random()*1.5;thickness=0.1;if(Math.random()>0.2){pos[i*3]=0;pos[i*3+1]=0;pos[i*3+2]=0;col[i*3]=0;col[i*3+1]=0;col[i*3+2]=0;continue;}}
+      else{r=12+Math.random()*5;thickness=0.4;}
+      r += (Math.random()-0.5)*0.3;
+      var x = r*Math.cos(angle);
+      var y = (Math.random()-0.5)*thickness;
+      var z = r*Math.sin(angle);
+      var tilt = 0.4;
+      pos[i*3]   = x;
+      pos[i*3+1] = y*Math.cos(tilt)-x*Math.sin(tilt);
+      pos[i*3+2] = z;
+      col[i*3]=0.6*br; col[i*3+1]=0.8*br; col[i*3+2]=1.0*br;
+    }
+  }
+  return {pos:pos,col:col};
+};
+
+shapes.lotus = function(){
+  var pos = new Float32Array(PC*3);
+  var col = new Float32Array(PC*3);
+  for(var i=0;i<PC;i++){
+    var u = Math.random()*Math.PI*2;
+    var v = Math.random();
+    var petals = 7;
+    var rBase = 8*(0.5+0.5*Math.pow(Math.sin(petals*u*0.5),2))*v;
+    pos[i*3]   = rBase*Math.cos(u);
+    pos[i*3+2] = rBase*Math.sin(u);
+    pos[i*3+1] = 4*Math.pow(v,2)-2;
+    if(i<PC*0.15){pos[i*3]=(Math.random()-0.5);pos[i*3+2]=(Math.random()-0.5);pos[i*3+1]=(Math.random()-0.5)*10;}
+    var br = 0.4+Math.random()*0.6;
+    var c = HSL(0.8+Math.random()*0.15,0.5+Math.random()*0.3,0.35+br*0.25);
+    col[i*3]=c[0]*br; col[i*3+1]=c[1]*br; col[i*3+2]=c[2]*br;
+  }
+  return {pos:pos,col:col};
+};
+
+shapes.galaxy = function(){
+  var pos = new Float32Array(PC*3);
+  var col = new Float32Array(PC*3);
+  var armColors = [{r:0.3,g:0.45,b:1},{r:0.7,g:0.3,b:1},{r:1,g:0.5,b:0.3}];
+  for(var i=0;i<PC;i++){
+    var arm = i%3;
+    var angleOffset = (arm/3)*Math.PI*2;
+    var dist = Math.pow(Math.random(),0.5);
+    var r = dist*20;
+    var angle = dist*10+angleOffset;
+    pos[i*3]   = r*Math.cos(angle);
+    pos[i*3+2] = r*Math.sin(angle);
+    pos[i*3+1] = (Math.random()-0.5)*(15-r)*0.2;
+    if(r<2) pos[i*3+1]*=0.2;
+    var br = 0.4+Math.random()*0.6;
+    var c = armColors[arm];
+    var fade = 1-dist*0.3;
+    col[i*3]=c.r*fade*br; col[i*3+1]=c.g*fade*br; col[i*3+2]=c.b*fade*br;
+  }
+  return {pos:pos,col:col};
+};
+
+// ============================================================
+// PARTICLES
+// ============================================================
+var pos = new Float32Array(PC*3);
+var col = new Float32Array(PC*3);
+var sizes = new Float32Array(PC);
+var tgtPos = new Float32Array(PC*3);
+var tgtCol = new Float32Array(PC*3);
+var wand = new Float32Array(PC);
+var rotVel = {x:0,y:0,z:0};
+
+for(var i=0;i<PC;i++){
+  // Scatter from edges
+  var e = Math.floor(Math.random()*4);
+  if(e===0){pos[i*3]=-600;pos[i*3+1]=(Math.random()-0.5)*800;}
+  else if(e===1){pos[i*3]=600;pos[i*3+1]=(Math.random()-0.5)*800;}
+  else if(e===2){pos[i*3]=(Math.random()-0.5)*800;pos[i*3+1]=600;}
+  else{pos[i*3]=(Math.random()-0.5)*800;pos[i*3+1]=-600;}
+  pos[i*3+2]=0;
+  sizes[i]=2+Math.random()*2;
+  wand[i]=Math.random()*6.28;
+  col[i*3]=0.05;col[i*3+1]=0.05;col[i*3+2]=0.05;
+}
+
+var geo = new THREE.BufferGeometry();
+geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
+geo.setAttribute('col',new THREE.BufferAttribute(col,3));
+geo.setAttribute('size',new THREE.BufferAttribute(sizes,1));
+
+// Custom shader for better-looking particles
+var vs = 'attribute float size;attribute vec3 col;varying vec3 vCol;void main(){vCol=col;vec4 mv=modelViewMatrix*vec4(position,1.0);gl_PointSize=size*(350.0/-mv.z);gl_Position=projectionMatrix*mv;}';
+var fs = 'varying vec3 vCol;void main(){vec2 c=gl_PointCoord-0.5;float d=length(c);if(d>0.5)discard;float core=smoothstep(0.15,0.0,d);float mid=smoothstep(0.4,0.05,d)*0.5;float outer=smoothstep(0.5,0.08,d)*0.15;float b=core+mid+outer;vec3 col=vCol*b+vec3(1.0)*core*0.35;gl_FragColor=vec4(col,b*0.92);}';
+
+var mat = new THREE.ShaderMaterial({vertexShader:vs,fragmentShader:fs,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false});
+var pts = new THREE.Points(geo,mat);
+scene.add(pts);
+
+// Background stars
+var bgN=300,bgP=new Float32Array(bgN*3),bgC=new Float32Array(bgN*3),bgS=new Float32Array(bgN);
+for(var i=0;i<bgN;i++){
+  bgP[i*3]=(Math.random()-0.5)*1000;bgP[i*3+1]=(Math.random()-0.5)*1000;bgP[i*3+2]=-100-Math.random()*100;
+  var br=0.3+Math.random()*0.7;bgC[i*3]=br;bgC[i*3+1]=br;bgC[i*3+2]=br+0.1;
+  bgS[i]=1+Math.random()*2;
+}
+var bgG=new THREE.BufferGeometry();
+bgG.setAttribute('position',new THREE.BufferAttribute(bgP,3));
+bgG.setAttribute('col',new THREE.BufferAttribute(bgC,3));
+bgG.setAttribute('size',new THREE.BufferAttribute(bgS,1));
+scene.add(new THREE.Points(bgG,mat));
+
+// ============================================================
+// SET SHAPE
+// ============================================================
+var curShape = 'sphere';
+var handInfluence = 0;
+var isHandDetected = false;
+var userColor = {r:0,g:1,b:1}; // cyan default
+var time = 0;
+
+function setShape(name){
+  curShape = name;
+  var gen = shapes[name];
+  if(!gen) return;
+  var result = gen();
+  for(var i=0;i<PC;i++){
+    tgtPos[i*3]   = result.pos[i*3];
+    tgtPos[i*3+1] = result.pos[i*3+1];
+    tgtPos[i*3+2] = result.pos[i*3+2];
+    tgtCol[i*3]   = result.col[i*3];
+    tgtCol[i*3+1] = result.col[i*3+1];
+    tgtCol[i*3+2] = result.col[i*3+2];
+  }
+  document.querySelectorAll('.shape-btn').forEach(function(b){b.classList.toggle('active',b.dataset.s===name);});
+}
+
+// Intro animation
+setTimeout(function(){setShape('sphere');},300);
+
+// ============================================================
+// KEYBOARD + UI
+// ============================================================
+document.addEventListener('keydown',function(e){
+  var m={'1':'sphere','2':'heart','3':'saturn','4':'lotus','5':'galaxy'};
+  if(m[e.key]) setShape(m[e.key]);
+});
+document.querySelectorAll('.shape-btn').forEach(function(b){
+  b.addEventListener('click',function(){setShape(b.dataset.s);});
+});
+document.getElementById('color-picker').addEventListener('input',function(e){
+  var c = new THREE.Color(e.target.value);
+  userColor.r=c.r;userColor.g=c.g;userColor.b=c.b;
+});
+
+function toggleFS(){
+  if(!document.fullscreenElement) document.documentElement.requestFullscreen();
+  else document.exitFullscreen();
+}
+
+// ============================================================
+// HAND TRACKING
+// ============================================================
+var handMode = 'scale'; // stable mode
+var modeFrameCounter = 0;
+var lastHandTime = 0;
+var isTrackRot = false;
+var isTrackRoll = false;
+var prevFinger = {x:0,y:0};
+var smoothFinger = {x:0,y:0};
+var smoothIdx = {x:0,y:0};
+var smoothMid = {x:0,y:0};
+var prevRollAngle = 0;
+
+function setupHand(){
+  var video = document.getElementById('cam');
+  var statusDot = document.getElementById('status-dot');
+  var statusText = document.getElementById('status-text');
+  var modeScale = document.getElementById('mode-scale');
+  var modeRotate = document.getElementById('mode-rotate');
+  var modeRoll = document.getElementById('mode-roll');
+
+  function setStatus(type,text){
+    if(type==='on'){statusDot.className='on';statusText.className='on';statusText.innerText=text;}
+    else if(type==='err'){statusDot.className='';statusDot.style.background='#f43f5e';statusDot.style.boxShadow='0 0 10px #f43f5e';statusText.className='';statusText.style.color='#f87171';statusText.innerText=text;}
+    else if(type==='loading'){statusDot.className='';statusDot.style.background='#fbbf24';statusDot.style.boxShadow='0 0 10px #fbbf24';statusText.className='';statusText.style.color='#fbbf24';statusText.innerText=text;}
+    else{statusDot.className='';statusDot.style.background='';statusDot.style.boxShadow='';statusText.className='';statusText.style.color='';statusText.innerText=text;}
+  }
+
+  // Load a script with timeout
+  function loadScript(src,timeout){
+    return new Promise(function(ok,fail){
+      var s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=function(){fail(new Error('load fail: '+src));};
+      document.head.appendChild(s);
+      setTimeout(function(){fail(new Error('timeout: '+src));},timeout||20000);
+    });
+  }
+
+  // Try multiple CDN URLs in sequence
+  function tryCDN(list,i){
+    if(i>=list.length) return Promise.reject(new Error('All CDNs failed'));
+    return loadScript(list[i],12000).catch(function(){return tryCDN(list,i+1);});
+  }
+
+  // CDN mirrors for China
+  var cameraURLs = [
+    'https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1675466862/camera_utils.js',
+    'https://unpkg.com/@mediapipe/camera_utils@0.3.1675466862/camera_utils.js',
+    'https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js',
+    'https://unpkg.com/@mediapipe/camera_utils/camera_utils.js'
+  ];
+  var handsURLs = [
+    'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js',
+    'https://unpkg.com/@mediapipe/hands@0.4.1675469240/hands.js',
+    'https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js',
+    'https://unpkg.com/@mediapipe/hands/hands.js'
+  ];
+
+  // Model file CDN mirrors
+  var modelCDNs = [
+    'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/',
+    'https://unpkg.com/@mediapipe/hands@0.4.1675469240/',
+    'https://cdn.jsdelivr.net/npm/@mediapipe/hands/',
+    'https://unpkg.com/@mediapipe/hands/'
+  ];
+
+  setStatus('loading','LOADING MEDIAPIPE...');
+
+  tryCDN(cameraURLs,0)
+  .then(function(){
+    setStatus('loading','LOADING HAND MODEL...');
+    return tryCDN(handsURLs,0);
+  })
+  .then(function(){
+    setStatus('loading','INITIALIZING DETECTOR...');
+
+    var hands = new Hands({locateFile:function(f){
+      // Try multiple CDNs for model files
+      return modelCDNs[0]+f;
+    }});
+
+    hands.setOptions({maxNumHands:1,modelComplexity:1,minDetectionConfidence:0.5,minTrackingConfidence:0.5});
+
+    hands.onResults(function(results){
+      var now = Date.now();
+      if(results.multiHandLandmarks && results.multiHandLandmarks.length>0){
+        isHandDetected = true;
+        lastHandTime = now;
+        setStatus('on','LINK ESTABLISHED');
+
+        var lm = results.multiHandLandmarks[0];
+        var getDist=function(a,b){return Math.sqrt(Math.pow(lm[a].x-lm[b].x,2)+Math.pow(lm[a].y-lm[b].y,2));};
+
+        var isIdxOpen = getDist(8,0)>getDist(6,0)*1.1;
+        var isMidOpen = getDist(12,0)>getDist(10,0)*1.1;
+        var isRingOpen = getDist(16,0)>getDist(14,0)*1.1;
+        var isPinkyOpen = getDist(20,0)>getDist(18,0)*1.1;
+
+        var detected = 'scale';
+        if(isRingOpen||isPinkyOpen) detected='scale';
+        else if(isIdxOpen&&isMidOpen) detected='roll';
+        else if(isIdxOpen&&!isMidOpen) detected='rotate';
+        else detected='scale';
+
+        if(detected===handMode){modeFrameCounter=0;}
+        else{modeFrameCounter++;if(modeFrameCounter>4){handMode=detected;modeFrameCounter=0;isTrackRot=false;isTrackRoll=false;}}
+
+        modeScale.classList.toggle('active',handMode==='scale');
+        modeRotate.classList.toggle('active',handMode==='rotate');
+        modeRoll.classList.toggle('active',handMode==='roll');
+
+        if(handMode==='roll'){
+          var ri={x:lm[8].x,y:lm[8].y};
+          var rm={x:lm[12].x,y:lm[12].y};
+          if(!isTrackRoll){
+            smoothIdx={x:ri.x,y:ri.y};smoothMid={x:rm.x,y:rm.y};
+            prevRollAngle=Math.atan2(ri.y-rm.y,ri.x-rm.x);
+            isTrackRoll=true;
+          } else {
+            smoothIdx.x+=(ri.x-smoothIdx.x)*0.2;smoothIdx.y+=(ri.y-smoothIdx.y)*0.2;
+            smoothMid.x+=(rm.x-smoothMid.x)*0.2;smoothMid.y+=(rm.y-smoothMid.y)*0.2;
+          }
+          var angle=Math.atan2(smoothIdx.y-smoothMid.y,smoothIdx.x-smoothMid.x);
+          var delta=angle-prevRollAngle;
+          if(delta>Math.PI)delta-=2*Math.PI;if(delta<-Math.PI)delta+=2*Math.PI;
+          rotVel.z = rotVel.z*0.7 + (-delta*1.5)*0.3;
+          prevRollAngle=angle;
+          isTrackRot=false;
+
+        } else if(handMode==='rotate'){
+          var rx=lm[8].x,ry=lm[8].y;
+          if(!isTrackRot){smoothFinger={x:rx,y:ry};prevFinger={x:rx,y:ry};isTrackRot=true;}
+          smoothFinger.x+=(rx-smoothFinger.x)*0.2;smoothFinger.y+=(ry-smoothFinger.y)*0.2;
+          var dx=smoothFinger.x-prevFinger.x,dy=smoothFinger.y-prevFinger.y;
+          var thresh=0.005;
+          if(Math.abs(dx)>thresh||Math.abs(dy)>thresh){
+            var sens=3.5;
+            if(Math.abs(dx)>Math.abs(dy)){var ex=dx>0?dx-thresh:dx+thresh;rotVel.y-=ex*sens;}
+            else{var ey=dy>0?dy-thresh:dy+thresh;rotVel.x+=ey*sens;}
+          }
+          prevFinger={x:smoothFinger.x,y:smoothFinger.y};
+          isTrackRoll=false;
+
+        } else {
+          isTrackRot=false;isTrackRoll=false;
+          var tips=[4,8,12,16,20];var total=0;
+          tips.forEach(function(idx){total+=getDist(idx,0);});
+          var avg=total/5;
+          var raw=Math.max(0,Math.min(1,(avg-0.08)/(0.4-0.08)));
+          handInfluence += (raw-handInfluence)*0.2;
+        }
+
+      } else {
+        if(now-lastHandTime<800) return;
+        isHandDetected=false;isTrackRot=false;isTrackRoll=false;modeFrameCounter=0;handMode='scale';
+        setStatus('','SEARCHING SIGNAL...');
+        handInfluence += (0.5-handInfluence)*0.02;
+        modeScale.classList.remove('active');modeRotate.classList.remove('active');modeRoll.classList.remove('active');
+      }
+    });
+
+    // Use getUserMedia directly (avoid Camera class dependency)
+    return navigator.mediaDevices.getUserMedia({video:{width:640,height:480,facingMode:'user'}})
+    .then(function(stream){
+      video.srcObject=stream;
+      return new Promise(function(r){video.onloadedmetadata=function(){video.play();r();};});
+    })
+    .then(function(){
+      video.classList.add('on');
+      setStatus('loading','HAND TRACKING READY');
+      document.getElementById('loader').classList.add('done');
+
+      // Manual frame capture loop
+      var sending=false;
+      function frameLoop(){
+        if(!sending){
+          sending=true;
+          hands.send({image:video}).then(function(){sending=false;}).catch(function(){sending=false;});
+        }
+        requestAnimationFrame(frameLoop);
+      }
+      frameLoop();
+    });
+  })
+  .catch(function(e){
+    console.error('Hand tracking setup failed:',e);
+    setStatus('err','HAND TRACKING FAILED');
+    document.getElementById('loader').classList.add('done');
+  });
+}
+
+// Hide loader after 5s even if hand tracking fails
+setTimeout(function(){document.getElementById('loader').classList.add('done');},5000);
+
+// ============================================================
+// ANIMATION
+// ============================================================
+var spring = 0.025;
+var fric = 0.91;
+var fpsFrames = 0, fpsTime = 0, fpsVal = 0;
+
+function animate(){
+  requestAnimationFrame(animate);
+  time += 0.016;
+
+  // FPS
+  fpsFrames++;
+  if(time - fpsTime >= 1){fpsVal=fpsFrames;fpsFrames=0;fpsTime=time;document.getElementById('fps').textContent=fpsVal+' FPS';}
+
+  // Orbit update
+  orbit.update();
+
+  // Rotation with friction
+  var camRight = new THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion).normalize();
+  var camUp = new THREE.Vector3(0,1,0).applyQuaternion(camera.quaternion).normalize();
+  var camFwd = new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion).normalize();
+  pts.rotateOnWorldAxis(camUp,rotVel.y);
+  pts.rotateOnWorldAxis(camRight,rotVel.x);
+  pts.rotateOnWorldAxis(camFwd,rotVel.z);
+  rotVel.x*=0.92;rotVel.y*=0.92;rotVel.z*=0.96;
+  rotVel.x=Math.max(-0.06,Math.min(0.06,rotVel.x));
+  rotVel.y=Math.max(-0.06,Math.min(0.06,rotVel.y));
+  rotVel.z=Math.max(-0.035,Math.min(0.035,rotVel.z));
+
+  // Scale based on hand
+  var targetScale = 1.0;
+  var turbulence = 0.08;
+  if(isHandDetected){
+    targetScale = 0.2 + handInfluence*2.3;
+    turbulence = 0.02 + handInfluence*0.3;
+  } else {
+    targetScale = 1.0 + Math.sin(time*1.5)*0.03;
+  }
+
+  // Lerp particles
+  for(var i=0;i<PC;i++){
+    var i3=i*3;
+    var tx=tgtPos[i3],ty=tgtPos[i3+1],tz=tgtPos[i3+2];
+
+    // Distance-based expansion with hand
+    var dist=Math.sqrt(tx*tx+ty*ty+tz*tz);
+    var normDist=Math.min(dist/20,1);
+    var expandBoost = 1;
+    if(isHandDetected) expandBoost = 1 + handInfluence*Math.pow(normDist,1.5)*2;
+    var finalScale = targetScale * expandBoost;
+    tx*=finalScale;ty*=finalScale;tz*=finalScale;
+
+    // Shape-specific animation
+    if(curShape==='galaxy'){
+      var a = time*(0.1+(1-Math.sqrt(tx*tx+tz*tz)/20)*0.5);
+      var cs=Math.cos(a),sn=Math.sin(a);
+      var rx=tx*cs-tz*sn,rz=tx*sn+tz*cs;
+      tx=rx;tz=rz;
+    } else if(curShape==='lotus'){
+      ty += Math.sin(time+tx)*0.5;
+    } else {
+      tx += Math.sin(time*2+i)*turbulence;
+      ty += Math.cos(time*3+i)*turbulence;
+      tz += Math.sin(time*4+i)*turbulence;
+    }
+
+    pos[i3]   += (tx-pos[i3])*spring;
+    pos[i3+1] += (ty-pos[i3+1])*spring;
+    pos[i3+2] += (tz-pos[i3+2])*spring;
+
+    // Color lerp with user color tint
+    var cr=tgtCol[i3]*userColor.r;
+    var cg=tgtCol[i3+1]*userColor.g;
+    var cb=tgtCol[i3+2]*userColor.b;
+    // Saturn keeps original colors
+    if(curShape==='saturn'){cr=tgtCol[i3];cg=tgtCol[i3+1];cb=tgtCol[i3+2];}
+    col[i3]+=(cr-col[i3])*0.06;
+    col[i3+1]+=(cg-col[i3+1])*0.06;
+    col[i3+2]+=(cb-col[i3+2])*0.06;
+
+    // Random sparkle
+    if(Math.random()>0.9997){col[i3]=2;col[i3+1]=2;col[i3+2]=2;}
+    if(col[i3]>1.5){col[i3]*=0.9;col[i3+1]*=0.9;col[i3+2]*=0.9;}
+
+    // Drift when idle (no hand, no orbit drag)
+    if(!isHandDetected && !orbit.isDragging){
+      pos[i3]+=-pos[i3]*0.00003;
+      pos[i3+1]+=-pos[i3+1]*0.00003;
+    }
+  }
+
+  geo.attributes.position.needsUpdate=true;
+  geo.attributes.col.needsUpdate=true;
+
+  renderer.render(scene,camera);
+
+  // Bloom layers
+  b1x.clearRect(0,0,W,H);
+  b1x.filter='blur(12px) brightness(1.3)';
+  b1x.drawImage(renderer.domElement,0,0);
+  b1x.filter='none';
+
+  b2x.clearRect(0,0,W,H);
+  b2x.filter='blur(25px) brightness(1.6)';
+  b2x.drawImage(renderer.domElement,0,0);
+  b2x.filter='none';
+}
+
+animate();
+
+// ============================================================
+// RESIZE
+// ============================================================
+window.addEventListener('resize',function(){
+  W=window.innerWidth;H=window.innerHeight;
+  camera.aspect=W/H;camera.updateProjectionMatrix();
+  renderer.setSize(W,H);
+  b1.width=W;b1.height=H;
+  b2.width=W;b2.height=H;
+});
+
+// ============================================================
+// INIT HAND TRACKING
+// ============================================================
+setupHand();
+
+} catch(e){
+  document.getElementById('err').style.display='block';
+  document.getElementById('err').textContent='Error: '+e.message;
+  document.getElementById('loader').classList.add('done');
+}
+</script>
+</body>
+</html>
